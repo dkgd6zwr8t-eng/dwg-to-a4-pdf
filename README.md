@@ -36,6 +36,31 @@ dwg-to-a4-pdf/
 - 后处理 Python 依赖 `pymupdf`（`import fitz`）。
 - 脚本以 PowerShell / Python 编写。
 
+## 安装与复用
+
+### 获取代码
+
+```bash
+git clone https://github.com/dkgd6zwr8t-eng/dwg-to-a4-pdf.git
+```
+
+也可在仓库页面直接 Download ZIP。
+
+### 作为 Agent 技能安装
+
+把整个 `dwg-to-a4-pdf/` 文件夹放入本机技能目录 `.user_skills/`，重新加载后由 Agent 按 `SKILL.md` 的描述自动识别触发（图纸转 PDF、按图框分页等说法）。
+
+### 作为脚本手动使用
+
+克隆后按下面「用法」四步执行。出图脚本为 PowerShell，仅限 Windows + AutoCAD 环境。
+
+### 环境差异注意
+
+- 出图依赖 Windows + AutoCAD COM，Linux / macOS 无法运行 `.ps1` 出图部分。
+- Python 后处理：`pip install pymupdf`。
+- 中间目录默认 `C:\cadout4\`，可通过 `plot_dwg.ps1 -BaseDir` 改到本机路径。
+- PDF 设备 `DWG To PDF.pc3` 与 A4 纸张名随 AutoCAD 版本，不一致时核对 `plot_dwg.ps1` 内常量。
+
 ## 用法
 
 ### 1. 勘察图框
