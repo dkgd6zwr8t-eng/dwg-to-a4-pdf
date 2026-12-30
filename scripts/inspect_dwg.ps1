@@ -3,6 +3,10 @@ param(
   [string]$OutJson=""
 )
 $ErrorActionPreference="Continue"
+. (Join-Path $PSScriptRoot "common.ps1")
+
+# 记录版本头（仅供核对；不做硬性拦截，能否打开以当前 CAD 为准）。
+$dwgVer=Get-DwgVersion $Dwg
 
 # 枚举模型空间中的图框：闭合多段线 + 大块参照。输出 JSON，供定位窗口。
 # 过滤：w/h 阈值 100x80；整图超大外框(w 或 h > 1000)仍会列出，需在结果里人工剔除。
@@ -23,10 +27,8 @@ Start-Sleep 2
 try{$acad.Visible=$false}catch{}
 
 $doc=$null;$opened=$false
-foreach($d in $acad.Documents){if($d.FullName -eq $Dwg){$doc=$d;break}}
-if($null -eq $doc){
-  for($i=0;$i -lt 10;$i++){try{$doc=$acad.Documents.Open($Dwg,$false);$opened=$true;break}catch{Start-Sleep 4}}
-}
+$openedRes=Open-DwgReadOnly $acad $Dwg
+$doc=$openedRes.Doc; $opened=$openedRes.Opened
 Start-Sleep 2
 if($null -eq $doc){"ERROR: cannot open DWG";exit 1}
 
@@ -56,4 +58,4 @@ $json=$rows | ConvertTo-Json -Depth 6
 if($rows.Count -eq 1){$json="[$json]"}
 if($OutJson -ne ""){$json | Out-File -FilePath $OutJson -Encoding UTF8}
 $json
-if($opened){$doc.Close($false)}
+Close-Dwg $doc $opened $Dwg

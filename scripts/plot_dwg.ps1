@@ -3,6 +3,7 @@ param(
   [string]$BaseDir="C:\cadout4"
 )
 $ErrorActionPreference="Continue"
+. (Join-Path $PSScriptRoot "common.ps1")
 
 # 按计划逐框出图。计划 JSON：
 # [ { "dwg": "...dwg", "out": "gq", "route": "window"|"display",
@@ -14,8 +15,7 @@ $plan=Get-Content $PlanJson -Raw -Encoding UTF8 | ConvertFrom-Json
 $log=New-Object System.Collections.ArrayList
 function L($m){$log.Add((Get-Date -Format HH:mm:ss)+" "+$m)|Out-Null}
 
-$MEDIA_L="ISO_full_bleed_A4_(297.00_x_210.00_MM)"
-$MEDIA_P="ISO_full_bleed_A4_(210.00_x_297.00_MM)"
+# A4 纸张名在出图时按当前 CAD 实际能力动态解析（Resolve-A4Media），不在脚本内硬编码家族。
 
 $acad=$null
 for($c=1;$c -le 20 -and $null -eq $acad;$c++){
@@ -33,13 +33,13 @@ foreach($p in $plan){
   $outdir=Join-Path $BaseDir $p.out
   New-Item -ItemType Directory -Force -Path $outdir | Out-Null
 
+  $dwgVer=Get-DwgVersion $dwg
   $doc=$null;$opened=$false
-  foreach($d in $acad.Documents){if($d.FullName -eq $dwg){$doc=$d;break}}
-  if($null -eq $doc){
-    for($i=0;$i -lt 10;$i++){try{$doc=$acad.Documents.Open($dwg,$false);$opened=$true;break}catch{Start-Sleep 4}}
-  }
+  $openedRes=Open-DwgReadOnly $acad $dwg
+  $doc=$openedRes.Doc; $opened=$openedRes.Opened
   Start-Sleep 2
   if($null -eq $doc){L("NO DOC $($p.out)");continue}
+  try{
   try{$doc.Plot.QuietErrorMode=$true}catch{}
   $lay=$doc.Layouts.Item("Model")
   try{$doc.ActiveLayout=$lay}catch{}
@@ -49,7 +49,6 @@ foreach($p in $plan){
     $idx++
     $pdf=Join-Path $outdir ("page{0}.pdf" -f $idx)
     if(Test-Path $pdf){Remove-Item $pdf -Force}
-    $media=if($w.land){$MEDIA_L}else{$MEDIA_P}
     $route=if($p.route){$p.route}else{"window"}
     $ok=$false
     for($try=1;$try -le 3 -and -not $ok;$try++){
@@ -57,6 +56,8 @@ foreach($p in $plan){
       try{
         try{$lay.RefreshPlotDeviceInfo()}catch{}
         try{$lay.ConfigName="DWG To PDF.pc3"}catch{}
+        try{$lay.RefreshPlotDeviceInfo()}catch{}
+        $media=Resolve-A4Media $lay ([bool]$w.land)
         try{$lay.CanonicalMediaName=$media}catch{L("media p${idx}t${try}:$_")}
         try{$lay.CenterPlot=$true}catch{}
         if($route -eq "display"){
@@ -87,7 +88,9 @@ foreach($p in $plan){
       }catch{L("RETRY p${idx}t${try}:$_");Start-Sleep 6}
     }
   }
-  if($opened){$doc.Close($false)}
+  } finally {
+    Close-Dwg $doc $opened $dwg
+  }
 }
 $log | Out-File (Join-Path $BaseDir "plot_log.txt") -Encoding utf8
 "DONE"

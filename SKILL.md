@@ -7,13 +7,19 @@ description: 把 AutoCAD DWG/CAD 图纸按图框逐页导出为 A4 分页 PDF，
 
 ## 环境前提
 
-- 本机已装 AutoCAD（验证版本 2026，ProgID `AutoCAD.Application`）；通过 COM 驱动，不安装额外 CAD 插件。
+- 本机装有兼容 COM 接口的 CAD（AutoCAD 或同接口的国产 CAD，ProgID `AutoCAD.Application`）；脚本通过 COM 驱动，不装额外 CAD 插件。先读 `Application.Version` 确认引擎能力。
 - PDF 输出设备：`DWG To PDF.pc3`。
-- A4 满幅纸张合法名（脚本内已内置）：
-  - 横向 `ISO_full_bleed_A4_(297.00_x_210.00_MM)`
-  - 纵向 `ISO_full_bleed_A4_(210.00_x_297.00_MM)`
+- A4 纸张名**不在脚本内硬编码家族**，出图时由 `Resolve-A4Media` 从当前 CAD 实际可用的 `GetCanonicalMediaNames()` 里按 full_bleed → expand → ISO_A4 优先级选取，横/纵自动匹配。
+- 注意：不同 CAD 的 A4 命名可能不同（`ISO_full_bleed_A4_*` 在旧版上不存在）；硬编码某个家族名会被静默回退到纵向，导致图框被塞进竖向纸、四周留白。
 - 后处理用 Python，依赖 `pymupdf`（`import fitz`）。
-- 脚本目录：`scripts/`（`inspect_dwg.ps1`、`plot_dwg.ps1`、`preview_pdf.py`、`merge_pdf.py`）。
+- 脚本目录：`scripts/`（`common.ps1` 源图保护与纸张解析、`inspect_dwg.ps1`、`plot_dwg.ps1`、`preview_pdf.py`、`merge_pdf.py`）。
+
+## 源图保护（不可破坏的红线）
+
+- 源 DWG 一律**只读打开**（`Documents.Open(path, $true)`），脚本不调用 Save，任何异常退出/自动保存都不会回写磁盘。
+- 读取版本头（AC1015/1018/1021/1024/1027/1032）仅作记录，不做硬性拦截；能否打开以当前 CAD 为准。打不开时按"版本过高/需另存格式"提示，不反复占用文件。
+- 每个文档用 `try/finally` 关闭，结束后清理残留锁文件（`.dwk/.dwl/.dwl2`），避免下次打开提示占用/需要修复。
+- 不要在出图中途强杀 CAD 进程；确需清理进程前先确认没有用户未保存图纸。
 
 ## 工作流
 
