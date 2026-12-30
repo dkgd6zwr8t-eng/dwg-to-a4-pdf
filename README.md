@@ -21,6 +21,7 @@ dwg-to-a4-pdf/
 ├── README.md
 ├── .gitignore
 ├── scripts/
+│   ├── common.ps1            # 引擎/设备/纸张解析、只读打开与源图保护
 │   ├── inspect_dwg.ps1       # 勘察图框包围盒
 │   ├── plot_dwg.ps1          # 按计划 JSON 逐框出图
 │   ├── preview_pdf.py        # 渲染预览与质检元数据
@@ -31,10 +32,10 @@ dwg-to-a4-pdf/
 
 ## 环境要求
 
-- Windows + AutoCAD（验证版本 2026，ProgID `AutoCAD.Application`），通过 COM 驱动。
-- PDF 输出设备：`DWG To PDF.pc3`。
+- Windows + 兼容 COM 接口的 CAD：原厂 AutoCAD、中望 ZWCAD、浩辰 GstarCAD 等。脚本自动探测 ProgId（`AutoCAD.Application` → `ZWCAD.Application` → `GstarCAD.Application`），也可用 `-CadProgId` 显式指定。
+- PDF 输出设备默认 `DWG To PDF.pc3`，缺失时按 PDF 关键词回退，也可用 `-PdfDevice` 指定。
 - 后处理 Python 依赖 `pymupdf`（`import fitz`）。
-- 脚本以 PowerShell / Python 编写。
+- 脚本以 PowerShell / Python 编写；Mac/Linux、网页/手机版、纯看图器无 COM 接口，无法运行。
 
 ## 安装与复用
 
@@ -56,10 +57,10 @@ git clone https://github.com/dkgd6zwr8t-eng/dwg-to-a4-pdf.git
 
 ### 环境差异注意
 
-- 出图依赖 Windows + AutoCAD COM，Linux / macOS 无法运行 `.ps1` 出图部分。
+- 出图依赖 Windows + CAD COM，Linux / macOS、网页/手机版、纯看图器无法运行 `.ps1` 出图部分。
 - Python 后处理：`pip install pymupdf`。
 - 中间目录默认 `C:\cadout4\`，可通过 `plot_dwg.ps1 -BaseDir` 改到本机路径。
-- PDF 设备 `DWG To PDF.pc3` 与 A4 纸张名随 AutoCAD 版本，不一致时核对 `plot_dwg.ps1` 内常量。
+- 换 CAD 后连不上引擎：确认其 COM ProgId，用 `-CadProgId` 指定；PDF 设备或纸张名错配时用 `-PdfDevice` 指定，日志 `device=` / `media=` 字段可核对。
 
 ## 用法
 
@@ -67,6 +68,7 @@ git clone https://github.com/dkgd6zwr8t-eng/dwg-to-a4-pdf.git
 
 ```powershell
 powershell -File scripts/inspect_dwg.ps1 -Dwg "<源DWG绝对路径>" -OutJson "<frame.json>"
+# 非 AutoCAD 引擎：-CadProgId "ZWCAD.Application"
 ```
 
 ### 2. 构造计划 JSON
@@ -77,9 +79,10 @@ powershell -File scripts/inspect_dwg.ps1 -Dwg "<源DWG绝对路径>" -OutJson "<
 
 ```powershell
 powershell -File scripts/plot_dwg.ps1 -PlanJson "<plan.json>"
+# 可选：-CadProgId "ZWCAD.Application" -PdfDevice "<PDF设备名>"
 ```
 
-中间产物默认落在 `C:\cadout4\<out>\pageN.pdf`。
+中间产物默认落在 `C:\cadout4\<out>\pageN.pdf`，日志记录实际命中的引擎、设备与纸张。
 
 ### 4. 质检与合并
 

@@ -1,6 +1,8 @@
 param(
   [Parameter(Mandatory=$true)][string]$PlanJson,
-  [string]$BaseDir="C:\cadout4"
+  [string]$BaseDir="C:\cadout4",
+  [string]$CadProgId="",
+  [string]$PdfDevice=""
 )
 $ErrorActionPreference="Continue"
 . (Join-Path $PSScriptRoot "common.ps1")
@@ -10,20 +12,20 @@ $ErrorActionPreference="Continue"
 #     "windows": [ {"ll":[x,y],"ur":[x,y],"land":true} ] } ]
 # route=window : 窗口裁剪(PlotType=4)，常规首选。
 # route=display: 窗口模式空白/串框时，先 ZOOM W 定位再打印当前视图(PlotType=0)。
+#
+# 可选参数：
+# -CadProgId  指定 CAD COM ProgId（默认自动探测 AutoCAD / ZWCAD / GstarCAD）。
+# -PdfDevice  指定 PDF 出图设备名（默认 DWG To PDF.pc3，缺失时按 PDF 关键词回退）。
 
 $plan=Get-Content $PlanJson -Raw -Encoding UTF8 | ConvertFrom-Json
 $log=New-Object System.Collections.ArrayList
 function L($m){$log.Add((Get-Date -Format HH:mm:ss)+" "+$m)|Out-Null}
 
-# A4 纸张名在出图时按当前 CAD 实际能力动态解析（Resolve-A4Media），不在脚本内硬编码家族。
-
-$acad=$null
-for($c=1;$c -le 20 -and $null -eq $acad;$c++){
-  try{$acad=[Runtime.InteropServices.Marshal]::GetActiveObject("AutoCAD.Application")}catch{}
-  if($null -eq $acad){try{$acad=New-Object -ComObject AutoCAD.Application}catch{$acad=$null}}
-  if($null -ne $acad){try{[void]$acad.Documents.Count}catch{$acad=$null;Start-Sleep 3}}
-}
-if($null -eq $acad){"ERROR: cannot start AutoCAD";exit 1}
+# 启动/连接 CAD 引擎（ProgId 可配置）。
+$engine=Connect-CadEngine $CadProgId
+$acad=$engine.Acad
+if($null -eq $acad){"ERROR: cannot start CAD engine (tried: $($script:CadProgIds -join ', '))";exit 1}
+L("engine=$($engine.ProgId)")
 Start-Sleep 2
 try{$acad.Visible=$false}catch{}
 
@@ -55,9 +57,11 @@ foreach($p in $plan){
       Start-Sleep 4
       try{
         try{$lay.RefreshPlotDeviceInfo()}catch{}
-        try{$lay.ConfigName="DWG To PDF.pc3"}catch{}
+        $device=Resolve-PdfDevice $lay $(if($PdfDevice){$PdfDevice}else{"DWG To PDF.pc3"})
+        try{$lay.ConfigName=$device}catch{L("device p${idx}t${try}:$_")}
         try{$lay.RefreshPlotDeviceInfo()}catch{}
         $media=Resolve-A4Media $lay ([bool]$w.land)
+        if($media -eq ""){L("media p${idx}t${try}: no A4 match")}
         try{$lay.CanonicalMediaName=$media}catch{L("media p${idx}t${try}:$_")}
         try{$lay.CenterPlot=$true}catch{}
         if($route -eq "display"){
@@ -84,7 +88,7 @@ foreach($p in $plan){
             if($stable -ge 2 -and $len -gt 5000){$ok=$true;break}
           }
         }
-        L("$($p.out) p${idx} t${try} route=$route len=$last")
+        L("$($p.out) p${idx} t${try} route=$route device=$device media=$media len=$last")
       }catch{L("RETRY p${idx}t${try}:$_");Start-Sleep 6}
     }
   }

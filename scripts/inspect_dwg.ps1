@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory=$true)][string]$Dwg,
-  [string]$OutJson=""
+  [string]$OutJson="",
+  [string]$CadProgId=""
 )
 $ErrorActionPreference="Continue"
 . (Join-Path $PSScriptRoot "common.ps1")
@@ -11,18 +12,9 @@ $dwgVer=Get-DwgVersion $Dwg
 # 枚举模型空间中的图框：闭合多段线 + 大块参照。输出 JSON，供定位窗口。
 # 过滤：w/h 阈值 100x80；整图超大外框(w 或 h > 1000)仍会列出，需在结果里人工剔除。
 
-function New-Acad {
-  $acad=$null
-  for($c=1;$c -le 20 -and $null -eq $acad;$c++){
-    try{$acad=[Runtime.InteropServices.Marshal]::GetActiveObject("AutoCAD.Application")}catch{}
-    if($null -eq $acad){try{$acad=New-Object -ComObject AutoCAD.Application}catch{$acad=$null}}
-    if($null -ne $acad){try{[void]$acad.Documents.Count}catch{$acad=$null;Start-Sleep 3}}
-  }
-  return $acad
-}
-
-$acad=New-Acad
-if($null -eq $acad){"ERROR: cannot start AutoCAD";exit 1}
+$engine=Connect-CadEngine $CadProgId
+$acad=$engine.Acad
+if($null -eq $acad){"ERROR: cannot start CAD engine";exit 1}
 Start-Sleep 2
 try{$acad.Visible=$false}catch{}
 

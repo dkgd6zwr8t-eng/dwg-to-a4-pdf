@@ -7,12 +7,19 @@ description: 把 AutoCAD DWG/CAD 图纸按图框逐页导出为 A4 分页 PDF，
 
 ## 环境前提
 
-- 本机装有兼容 COM 接口的 CAD（AutoCAD 或同接口的国产 CAD，ProgID `AutoCAD.Application`）；脚本通过 COM 驱动，不装额外 CAD 插件。先读 `Application.Version` 确认引擎能力。
-- PDF 输出设备：`DWG To PDF.pc3`。
-- A4 纸张名**不在脚本内硬编码家族**，出图时由 `Resolve-A4Media` 从当前 CAD 实际可用的 `GetCanonicalMediaNames()` 里按 full_bleed → expand → ISO_A4 优先级选取，横/纵自动匹配。
+- 本机装有兼容 COM 接口的 CAD（Windows）。脚本按候选顺序自动探测 ProgId：`AutoCAD.Application` → `ZWCAD.Application`（中望）→ `GstarCAD.Application`（浩辰）；也可用 `-CadProgId` 显式指定。先读 `Application.Version` 确认引擎能力。
+- PDF 输出设备默认 `DWG To PDF.pc3`；当前设备列表里没有该名时，`Resolve-PdfDevice` 按 PDF 关键词回退到第一个可用 PDF 设备，也可用 `-PdfDevice` 显式指定。
+- A4 纸张名**不在脚本内硬编码家族**，出图时由 `Resolve-A4Media` 从当前 CAD 实际可用的 `GetCanonicalMediaNames()` 里按 full_bleed → expand → ISO_A4 优先级 + 横/纵尺寸数字匹配，第二轮再按 A4 + 尺寸数字兜底，兼容不同家族/本地化命名。
 - 注意：不同 CAD 的 A4 命名可能不同（`ISO_full_bleed_A4_*` 在旧版上不存在）；硬编码某个家族名会被静默回退到纵向，导致图框被塞进竖向纸、四周留白。
 - 后处理用 Python，依赖 `pymupdf`（`import fitz`）。
-- 脚本目录：`scripts/`（`common.ps1` 源图保护与纸张解析、`inspect_dwg.ps1`、`plot_dwg.ps1`、`preview_pdf.py`、`merge_pdf.py`）。
+- 脚本目录：`scripts/`（`common.ps1` 源图保护、引擎/设备/纸张解析、`inspect_dwg.ps1`、`plot_dwg.ps1`、`preview_pdf.py`、`merge_pdf.py`）。
+
+## 跨 CAD 适配
+
+- **原厂 AutoCAD（Windows）**：直接可跑，ProgId、PDF 设备、纸张名均为默认值。
+- **中望 ZWCAD / 浩辰 GstarCAD**：若 COM 接口兼容，自动探测即可；若引擎未注册兼容 ProgId，先在 CAD 安装目录确认其 COM 名，再用 `-CadProgId "ZWCAD.Application"`（或 `GstarCAD.Application`）指定。
+- **换设备/纸张仍回退**：先用勘察脚本列出当前设备名与纸张名，核对后用 `-PdfDevice` 指定；纸张匹配不到时 `plot_log.txt` 会记录 `no A4 match`。
+- **不支持的环境**：Mac/Linux 版 CAD、网页版/手机版、纯看图器，无 Windows COM 接口，脚本无法驱动；图纸版本高于当前 CAD 时需先另存为低版本 DWG。
 
 ## 源图保护（不可破坏的红线）
 
@@ -27,6 +34,7 @@ description: 把 AutoCAD DWG/CAD 图纸按图框逐页导出为 A4 分页 PDF，
 
 ```powershell
 powershell -File scripts/inspect_dwg.ps1 -Dwg "<源DWG绝对路径>" -OutJson "<frame.json>"
+# 非 AutoCAD 引擎时指定 ProgId：-CadProgId "ZWCAD.Application"
 ```
 
 输出模型空间中满足 `100×80` 阈值的闭合多段线框与大块参照的包围盒（ll/ur/w/h）。
@@ -58,9 +66,10 @@ powershell -File scripts/inspect_dwg.ps1 -Dwg "<源DWG绝对路径>" -OutJson "<
 
 ```powershell
 powershell -File scripts/plot_dwg.ps1 -PlanJson "<plan.json>"
+# 可选：-CadProgId "ZWCAD.Application" -PdfDevice "<PDF设备名>"
 ```
 
-中间产物落在 `C:\cadout4\<out>\pageN.pdf`（可用 `-BaseDir` 改）。脚本对每页重试 3 次，并轮询文件大小稳定且 >5000 字节才判成功。
+中间产物落在 `C:\cadout4\<out>\pageN.pdf`（可用 `-BaseDir` 改）。脚本对每页重试 3 次，并轮询文件大小稳定且 >5000 字节才判成功；日志里记录实际命中的 `engine`、`device`、`media`。
 
 ### 4. 质检与合并
 

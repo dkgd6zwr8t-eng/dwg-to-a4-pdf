@@ -13,7 +13,7 @@
 
 ## COM 连接与重试
 
-- 优先 `[Runtime.InteropServices.Marshal]::GetActiveObject("AutoCAD.Application")`，失败再 `New-Object -ComObject AutoCAD.Application`；连上后先 `[void]$acad.Documents.Count` 探活，忙则等 3s 重试，最多 20 次。
+- 引擎由 `Connect-CadEngine` 启动：候选 ProgId 顺序 `AutoCAD.Application` → `ZWCAD.Application` → `GstarCAD.Application`；`-CadProgId` 指定后只尝试该名。每个候选先 `GetActiveObject` 复用已开进程，失败再 `New-Object -ComObject`；连上后先 `[void]$acad.Documents.Count` 探活，忙则等 3s 重试。
 - 典型忙错 `RPC_E_CALL_REJECTED (0x80010001)`：循环重试即可。
 - 连续打印第二个起偶发 COM 忙 HRESULT：每页前 `Sleep 4`，失败重试最多 3 次、间隔 6s。
 - 打印后轮询文件两次大小稳定且 >5000 字节再关闭文档；避免文档被中途占用。
@@ -99,4 +99,12 @@
 
 - 现象：图框是横向，成品却全是 210×297 竖向纸，内容缩在中间、四周大片留白。
 - 根因：不同 CAD 提供的 A4 纸张家族不同（`ISO_A4` / `ISO_expand_A4` / `ISO_full_bleed_A4`），硬编码某一家族名时，赋值报错被吞掉，设备回退到默认纵向 A4。
-- 对策：`Resolve-A4Media` 先取 `GetCanonicalMediaNames()` 实际列表，按 full_bleed → expand → ISO_A4 优先级匹配横/纵；换 CAD 后若仍回退，先列出可用纸张名核对。
+- 对策：`Resolve-A4Media` 先取 `GetCanonicalMediaNames()` 实际列表，按 full_bleed → expand → ISO_A4 优先级匹配横/纵，第二轮再按 A4 + 尺寸数字兜底；换 CAD 后若仍回退，先列出可用纸张名核对。
+
+## 换 CAD（中望 / 浩辰等）适配
+
+1. **连不上引擎**：先确认该 CAD 注册的 COM ProgId（注册表 `HKCR` 下 `*.Application` 项，或安装目录 COM 说明）；用 `-CadProgId "<ProgId>"` 指定，不要只靠自动探测。
+2. **PDF 设备名不同**：`Resolve-PdfDevice` 先精确匹配默认 `DWG To PDF.pc3`，不在列表时按 `DWG To PDF` / `PDF` 关键词回退；仍错配就用 `-PdfDevice "<设备名>"` 指定。日志里 `device=` 字段可核对实际命中的设备。
+3. **纸张名本地化/家族不同**：`Resolve-A4Media` 已做归一化匹配（小写、去非字母数字），不依赖空格/下划线/乘号/单位写法；若日志出现 `no A4 match`，导出 `GetCanonicalMediaNames()` 全量列表，人工确认 A4 横/纵项名后补进匹配规则。
+4. **API 差异**：`ModelSpace`、`GetBoundingBox`、`SetWindowToPlot`、`PlotToFile`、`SendCommand` 等接口若在国产 CAD 上改名或缺方法，对应 `try/catch` 会记日志；缺方法的接口需按该 CAD 的 COM 文档单独调整。
+5. **不支持的环境**：Mac/Linux、网页/手机版、纯看图器无 COM 接口；图纸格式（如 AC1032）高于当前引擎版本时，先另存为低版本 DWG。
